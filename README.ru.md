@@ -1,10 +1,38 @@
-# ServerClient — многопоточный TCP-сервер
+# cpp-tcp-server-thread-pool — многопоточный TCP-сервер
 
 [English](README.md) | [Русский](README.ru.md)
 
 Учебный проект на C++17, реализующий событийно-ориентированный TCP-сервер для Linux. Он сочетает неблокирующий ввод-вывод через сокеты, пул рабочих потоков фиксированного размера, управление ресурсами на основе RAII и автоматизированное регрессионное тестирование.
 
 Сервер принимает два целых числа и задержку обработки в миллисекундах, вычисляет их произведение в рабочем потоке, возвращает результат и закрывает соединение. Если все рабочие потоки заняты, сервер сообщает начальную позицию запроса в очереди ожидания.
+
+## VS Code и Docker
+
+[Подробная инструкция для Windows, Linux и macOS](docs/deployment.md)
+
+Запустите Docker в режиме Linux-контейнеров. Установите расширение **Dev Containers**, откройте корень проекта и выполните **Dev Containers: Reopen in Container**. В панели **Run and Debug** выберите **Run SocketEpoll** и нажмите F5. По умолчанию работают один цикл событий и три рабочих потока. Подключайтесь к `127.0.0.1:18082` с хоста или к `127.0.0.1:8080` внутри контейнера.
+
+Перед запуском **Tasks: Run Task → Run All Tests** остановите отладку по Shift+F5. Задача собирает цели Debug и запускает все шесть групп CTest (97 сценариев). Команды из разделов для Linux выполняйте в контейнере или на Linux с установленными зависимостями.
+
+### Запуск из терминала хоста
+
+В корне репозитория при остановленном отладчике выполните
+
+```sh
+docker compose up -d --build dev
+docker compose exec dev cmake --preset linux-debug
+docker compose exec dev cmake --build --preset linux-debug
+docker compose exec dev ctest --preset linux-debug
+docker compose exec dev ./build/linux/debug/socket_epoll
+```
+
+Отправьте запрос из второго терминала хоста.
+
+```sh
+docker compose exec dev sh -c 'printf "17 23 0\n" | nc -w 5 127.0.0.1 8080'
+```
+
+Ожидается `RESULT 391`. Остановите сервер через Ctrl+C. Перед выполнением `docker compose down` закройте удалённое окно VS Code.
 
 ## Учебное назначение проекта
 
@@ -47,7 +75,7 @@ flowchart LR
 ## Системные требования
 
 - Linux с поддержкой `epoll`, `eventfd`, `signalfd` и `accept4`.
-- Компилятор с поддержкой C++17 и CMake 3.20 или новее. Тесты выполнялись с GCC 13.3.0 под Linux.
+- Компилятор с поддержкой C++17 и CMake 3.21 или новее. Тесты выполнялись с GCC 13.3.0 под Linux.
 - Для тестов: Python 3, Bash, GNU coreutils (`stdbuf`, `timeout`), GNU-совместимый компоновщик с поддержкой `--wrap` и доступ к `/proc`. Тесты логирования ориентированы на glibc (включая защищённый вариант `snprintf`).
 - Для проверок санитайзерами: GCC с библиотеками AddressSanitizer, UndefinedBehaviorSanitizer, LeakSanitizer и ThreadSanitizer, а также `pgrep`.
 
@@ -55,7 +83,7 @@ flowchart LR
 
 ```bash
 sudo apt update
-sudo apt install -y build-essential cmake python3 bash coreutils procps
+sudo apt install -y build-essential cmake ninja-build python3 bash coreutils procps
 ```
 
 При разработке на macOS или Windows используйте виртуальную машину или контейнер Linux. Сам сервер ориентирован на Linux.
@@ -65,15 +93,15 @@ sudo apt install -y build-essential cmake python3 bash coreutils procps
 Выполняйте команды из корневого каталога репозитория.
 
 ```bash
-cmake -S . -B build/linux -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
-cmake --build build/linux -j
-./build/linux/socket_epoll
+cmake --preset linux-debug
+cmake --build --preset linux-debug
+./build/linux/debug/socket_epoll
 ```
 
 По умолчанию создаются **3** рабочих потока. Единственный целочисленный аргумент командной строки задаёт количество потоков от 1 до 100:
 
 ```bash
-./build/linux/socket_epoll 8
+./build/linux/debug/socket_epoll 8
 ```
 
 Сервер слушает TCP-порт **8080** на всех IPv4-интерфейсах. Используйте доверенную локальную среду; не открывайте доступ к этому учебному проекту из публичного Интернета.
@@ -178,15 +206,15 @@ CTest — единая точка запуска всех шести групп 
 ```bash
 set -o pipefail
 {
-    cmake -S . -B build/linux -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON &&
-    cmake --build build/linux -j &&
-    ctest --test-dir build/linux -V --no-tests=error
+    cmake --preset linux-debug &&
+    cmake --build --preset linux-debug &&
+    ctest --preset linux-debug -V --no-tests=error
 } 2>&1 | tee test_results.log
 ```
 
 CTest отображает шесть групп, а не 97 отдельно зарегистрированных тестов. Каждая группа выводит собственные результаты сценариев. Успешный полный запуск должен завершиться сообщением `100% tests passed, 0 tests failed out of 6`.
 
-Для выбора отдельной группы используйте `ctest --test-dir build/linux -R logging_tests -V`; параметры `-L unit`, `-L integration` и `-L fault` позволяют выбирать тесты по меткам. Метки пересекаются: группа EventLoop имеет одновременно метки `unit` и `fault`.
+Для выбора отдельной группы используйте `ctest --preset linux-debug -R logging_tests -V`; параметры `-L unit`, `-L integration` и `-L fault` позволяют выбирать тесты по меткам. Метки пересекаются: группа EventLoop имеет одновременно метки `unit` и `fault`.
 
 ### Санитайзеры
 
@@ -207,9 +235,9 @@ bash tests/run_sanitizers.sh all 2>&1 | tee sanitizer_results.log
 ```bash
 set -o pipefail
 {
-    cmake -S . -B build/release -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON &&
-    cmake --build build/release -j &&
-    ctest --test-dir build/release -V --no-tests=error
+    cmake --preset linux-release &&
+    cmake --build --preset linux-release &&
+    ctest --preset linux-release -V --no-tests=error
 } 2>&1 | tee release_test_results.log
 ```
 

@@ -1,0 +1,203 @@
+# cpp-tcp-server-thread-pool на новом компьютере
+
+Руководство для разработки и локальной проверки в VS Code. Выберите свою ОС в разделе 1, затем выполните общие шаги 2–6. Последний раздел поможет найти причину ошибки.
+
+| Где выполняется команда | Как распознать |
+|---|---|
+| Хост | Terminal на Mac, терминал Linux или Ubuntu в WSL 2 на Windows. Здесь находятся Git и Docker CLI |
+| Контейнер | Терминал VS Code после подключения к Dev Container. Рабочий каталог `/workspace` |
+| PowerShell | На Windows используется для установки WSL и проверки доступа к серверу со стороны Windows |
+
+Сервер использует Linux epoll. Docker предоставляет Linux, GCC, CMake, Ninja, GDB, clangd и netcat. Устанавливать эти инструменты сборки на хосте отдельно не требуется. Для первого запуска нужен интернет. На диске оставьте место для Docker, базового образа, пакетов и сборок.
+
+## 1. Подготовьте свою операционную систему
+
+### Windows с WSL 2
+
+1. Проверьте [требования Docker Desktop для Windows](https://docs.docker.com/desktop/setup/install/windows-install/), включая аппаратную виртуализацию. Установите [VS Code для Windows](https://code.visualstudio.com/download).
+2. В PowerShell выполните `wsl --list --verbose`. Если уже есть Ubuntu с версией 2, переходите к шагу 4. Для новой установки откройте PowerShell от имени администратора и выполните [установку WSL](https://learn.microsoft.com/windows/wsl/install).
+
+~~~powershell
+wsl --install -d Ubuntu
+~~~
+
+3. Перезагрузите компьютер, если система попросит. Откройте Ubuntu, создайте имя пользователя и пароль Linux. В PowerShell проверьте `wsl --list --verbose`. У Ubuntu в столбце VERSION должно стоять 2.
+4. Установите Docker Desktop для Windows. Выберите движок WSL 2 и Linux containers. В **Settings → Resources → WSL Integration** включите Ubuntu и примените изменения. [Настройка Docker и WSL](https://docs.docker.com/desktop/features/wsl/). В этой схеме отдельный Docker Engine внутри Ubuntu не требуется.
+5. В VS Code на Windows установите [WSL](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-wsl) и [Dev Containers](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers). Запустите VS Code хотя бы один раз.
+6. В терминале **Ubuntu** установите Git и клиент для проверки TCP, если они отсутствуют.
+
+~~~sh
+sudo apt update
+sudo apt install git netcat-openbsd
+~~~
+
+Дальнейшие команды хоста выполняйте в Ubuntu. Клонируйте в домашний каталог Linux, например `~/Projects`. При выполнении `code .` в разделе 3 должно открыться окно **WSL: Ubuntu**. Из него откройте Dev Container. Если команда code не найдена, в палитре VS Code выберите **WSL: Connect to WSL** и откройте каталог клона через File → Open Folder.
+
+### Linux
+
+1. Установите [Git](https://git-scm.com/downloads/linux) и [VS Code](https://code.visualstudio.com/docs/setup/linux). Для Ubuntu или Debian пакеты Git и netcat устанавливаются командой `sudo apt install git netcat-openbsd` после `sudo apt update`.
+2. Выберите свой дистрибутив в [инструкции Docker Engine](https://docs.docker.com/engine/install/). Установите Engine, CLI, Buildx и [плагин Compose](https://docs.docker.com/compose/install/linux/). Для Ubuntu используйте [инструкцию по подключению репозитория Docker](https://docs.docker.com/engine/install/ubuntu/). Если уже работает Docker Desktop для Linux, выберите его контекст и используйте один движок для терминала и VS Code.
+3. Для систем с systemd и обычным Docker Engine проверьте `systemctl is-active docker`. Если служба установлена, но остановлена, запустите её через `sudo systemctl start docker`.
+4. Проверьте `docker info` из учётной записи, под которой работает VS Code. Если доступ есть только через sudo, настройте [права доступа Docker](https://docs.docker.com/engine/install/linux-postinstall/) или [rootless mode](https://docs.docker.com/engine/security/rootless/). Группа docker даёт полномочия уровня root. Не открывайте сокет для записи всем пользователям. После изменения групп заново войдите в систему.
+5. Установите в VS Code расширение [Dev Containers](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers). Клонируйте проект от обычного пользователя в его домашний каталог.
+
+### macOS на Apple Silicon или Intel
+
+1. В Terminal выполните `uname -m`. Для arm64 выберите Apple Silicon, для x86_64 на Intel — Intel. При сомнении проверьте процессор в меню Apple → Об этом Mac.
+2. Установите [Docker Desktop для своего Mac](https://docs.docker.com/desktop/setup/install/mac-install/), запустите его и дождитесь готовности движка. Оставьте автоматический выбор архитектуры. На Apple Silicon отладка GDB под эмуляцией AMD64 при проверке не работала.
+3. Выполните `git --version`. Если Git отсутствует, выполните `xcode-select --install` и дождитесь установки инструментов командной строки.
+4. Установите [VS Code](https://code.visualstudio.com/docs/setup/mac) и расширение [Dev Containers](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers). Для команды `code .` нажмите Cmd+Shift+P и выберите **Shell Command: Install 'code' command in PATH**. Заново откройте Terminal. Можно также открывать папку через меню VS Code.
+
+## 2. Проверьте Docker и получите проект
+
+В терминале хоста выполните по очереди
+
+~~~sh
+git --version
+docker version
+docker compose version
+docker info --format '{{.OSType}}/{{.Architecture}}'
+~~~
+
+Ожидаются версии клиента и сервера Docker, Compose v2 или новее и Linux на стороне движка. Если Docker показывает только Client, сначала запустите движок или проверьте `docker context ls`.
+
+Скопируйте файл `cpp-tcp-server-thread-pool.bundle` в домашний каталог. В Windows это домашний каталог Ubuntu. Если файл в Windows лежит в Downloads, его можно перенести из Проводника через `\\wsl.localhost\Ubuntu\home` в папку своего пользователя. Для клонирования с Git-сервера подставьте URL репозитория вместо пути к bundle.
+
+~~~sh
+mkdir -p ~/Projects
+cd ~/Projects
+git clone --branch main ~/cpp-tcp-server-thread-pool.bundle cpp-tcp-server-thread-pool
+cd cpp-tcp-server-thread-pool
+git rev-parse --short HEAD
+docker compose config --services
+~~~
+
+Ожидается сервис `dev`. Если проект уже скопирован, перейдите в каталог с `compose.yaml`, `CMakePresets.json`, `.devcontainer` и `.vscode`. При ручном переносе включите скрытые файлы. Оставьте на старом компьютере `build/`, кеши и локальный `.env`. Bundle содержит снимок Git. Для получения новых коммитов нужен новый bundle или настроенный удалённый репозиторий.
+
+## 3. Настройте порт и откройте проект
+
+Внутри контейнера сервер слушает **8080**, с хоста доступен по **127.0.0.1:18082**. Порт хоста можно изменить до открытия проекта. Для этого создайте файл `.env` рядом с `compose.yaml` и добавьте строку `THREAD_POOL_HOST_PORT=18083`. Подставляйте выбранный порт в команды хоста. По умолчанию файл не нужен.
+
+1. Из корня клона выполните `code .` или откройте папку проекта через File → Open Folder. На Windows используйте окно WSL.
+2. Нажмите Ctrl+Shift+P на Windows/Linux или Cmd+Shift+P на Mac. Выберите **Dev Containers: Reopen in Container**. Если VS Code спрашивает о доверии, проверьте путь и содержимое клона перед подтверждением.
+3. Дождитесь сборки образа, установки расширений и завершения настройки CMake. Вручную запускать Compose для этого сценария не требуется.
+4. В заголовке окна ищите **Dev Container: C++ TCP Server Thread Pool**. Пункт **Attach to Running Container** открывает прямое подключение и может пропустить проектные настройки.
+5. Откройте **Terminal → New Terminal** в этом окне и выполните внутри контейнера
+
+~~~sh
+pwd
+whoami
+uname -s
+test -w /workspace && echo writable
+cmake --list-presets
+~~~
+
+Ожидаются `/workspace`, `vscode`, `Linux`, `writable` и пресеты `linux-debug`, `linux-release`. Если нет прав на запись, проверьте владельца каталога на хосте и `id` внутри контейнера. На Linux проверьте, что клон создан текущим пользователем без sudo.
+
+## 4. Соберите и запустите сервер
+
+1. Откройте `Socket/src/socket_epoll.cpp`. В боковой панели **Run and Debug** выберите **Run SocketEpoll** из `.vscode/launch.json`. Если список скрыт, вызовите **Debug: Select and Start Debugging** и выберите эту конфигурацию. Такая команда сразу запускает отладку.
+2. Если отладка ещё не запущена, нажмите **F5**. На некоторых клавиатурах Mac понадобится Fn+F5. Задача **Configure CMake** подготовит Debug, **Build SocketEpoll** соберёт цель, а GDB запустит `/workspace/build/linux/debug/socket_epoll`.
+3. Дождитесь сообщения `Server is listening...` в терминале программы или проверьте процесс из нового терминала контейнера командой `pgrep -ax socket_epoll`. Работающий контейнер сам по себе не означает, что запущен сервер.
+4. Для отдельной сборки всех целей без запуска выберите **Tasks: Run Task → Build All (Linux)** или **Build Release**. Для проверки из терминала контейнера доступны те же пресеты.
+
+~~~sh
+cmake --preset linux-debug
+cmake --build --preset linux-debug
+cmake --preset linux-release
+cmake --build --preset linux-release
+~~~
+
+`ninja: no work to do` означает, что сборка актуальна. Для запуска Release остановите Debug по Shift+F5 и выполните `./build/linux/release/socket_epoll` в терминале контейнера. Завершите его через Ctrl+C перед следующим F5.
+
+## 5. Проверьте соединение и отладку
+
+Отправьте три целых числа и перевод строки. Для запроса `17 23 0` ожидается **RESULT 391**. Сервер закрывает соединение после ответа.
+
+**В контейнере**, в новом терминале VS Code
+
+~~~sh
+printf '17 23 0\n' | nc -w 5 127.0.0.1 8080
+~~~
+
+**На Mac или Linux**, в отдельном терминале хоста из корня проекта
+
+~~~sh
+docker compose port dev 8080
+printf '17 23 0\n' | nc -w 5 127.0.0.1 18082
+~~~
+
+Во второй команде подставьте порт из первой. Для Windows выполните первую команду в Ubuntu, затем проверьте доступ из **PowerShell на Windows**. В строке `$port` укажите полученный номер.
+
+~~~powershell
+$port = 18082
+$client = [System.Net.Sockets.TcpClient]::new()
+try {
+    $client.Connect("127.0.0.1", $port)
+    $stream = $client.GetStream()
+    $stream.ReadTimeout = 5000
+    $data = [System.Text.Encoding]::ASCII.GetBytes("17 23 0`n")
+    $stream.Write($data, 0, $data.Length)
+    $reader = [System.IO.StreamReader]::new($stream)
+    $reader.ReadLine()
+} finally {
+    $client.Dispose()
+}
+~~~
+
+### Проверьте точку останова
+
+1. Откройте `Socket/src/WorkerPool.cpp`. Поставьте точку останова клавишей F9 на строке `TaskResult result{task.connection_id, ...}` внутри WorkerPool::Worker. Запустите **Run SocketEpoll** по F5, если отладка ещё не запущена.
+2. В новом терминале контейнера выполните `printf '17 23 0\n' | nc 127.0.0.1 8080`. Используйте целую команду, поскольку сервер даёт три секунды на чтение запроса. Пока программа на паузе, клиент ждёт.
+3. В **Run and Debug → Variables → Locals** раскройте `task`. Проверьте `first = 17`, `second = 23`, `delay_ms = 0`. В стеке вызовов должен быть рабочий поток.
+4. Снимите свою точку клавишей F9. Нажмите F5 для продолжения. Клиент должен получить `RESULT 391`.
+5. Остановите отладку клавишами Shift+F5.
+
+### Полный запуск тестов
+
+Остановите сервер по Shift+F5. Тесты запускают свои экземпляры на порту 8080. Откройте палитру команд, выберите **Tasks: Run Task**, затем **Run All Tests**. Задача собирает все цели Debug и вызывает CTest. В конце ждите `100% tests passed, 0 tests failed out of 6`. Шесть групп объединяют 97 сценариев, включая стресс-тесты и проверку отказов. Команда `python3 tests/run_all_tests.py` охватывает только интеграционную группу.
+
+Для запуска из терминала контейнера после сборки всех целей соответствующего профиля выполните
+
+~~~sh
+ctest --preset linux-debug -V
+ctest --preset linux-release -V
+~~~
+
+### Проверка очереди
+
+По умолчанию сервер создаёт три рабочих потока. Для воспроизводимой проверки остановите отладку и запустите в терминале контейнера `./build/linux/debug/socket_epoll 1`. В другом терминале того же контейнера выполните
+
+~~~sh
+printf '2 3 2000\n' | nc 127.0.0.1 8080 &
+sleep 0.3
+printf '17 23 0\n' | nc 127.0.0.1 8080
+wait
+~~~
+
+Пока единственный поток занят первым запросом, второй клиент получает `QUEUE 1`. Затем клиенты получают `RESULT 6` и `RESULT 391`. Остановите сервер через Ctrl+C.
+
+## 6. Повторный запуск в обычный рабочий день
+
+1. Запустите Docker Desktop или убедитесь, что работает Docker Engine. Дождитесь успешного `docker info`.
+2. Откройте VS Code. Если удалённое окно восстановилось, дождитесь подключения. Если оно отсутствует, выберите **File → Open Recent → workspace [Dev Container: C++ TCP Server Thread Pool …]**. При отсутствии этой записи снова откройте корень клона и выполните **Dev Containers: Reopen in Container**.
+3. Проверьте выбор **Run SocketEpoll** и нажмите F5. Отправьте запрос из раздела 5.
+4. Для остановки нажмите Shift+F5. Закрытие удалённого окна может остановить сервис Compose. Собирать образ вручную при каждом запуске не нужно.
+
+## 7. Если запуск не удался
+
+| Симптом | Что проверить |
+|---|---|
+| Docker недоступен | На хосте проверьте `docker version`, `docker context ls` и `docker compose version`. В Windows проверьте интеграцию именно с выбранной Ubuntu |
+| Нет команды Reopen in Container | Установите Dev Containers в VS Code на хосте и откройте корень клона, где лежит `.devcontainer/devcontainer.json` |
+| Открыт другой каталог или Workspace does not exist | Откройте корень проекта локально или из WSL и выполните Reopen in Container. В терминале контейнера проверьте `pwd` и `ls .vscode/launch.json` |
+| F5 запрашивает файл, ищет clang++ | Проверьте выбор Run SocketEpoll. Профиль Debug Active File собирает отдельный файл |
+| Нет отладчика cppdbg | Проверьте, что расширение Microsoft C/C++ установлено и включено в Dev Container. Для подсказок проект использует clangd |
+| Порт занят при создании контейнера | Выберите свободный THREAD_POOL_HOST_PORT в .env. Из окна проекта выполните **Dev Containers: Rebuild Container**. Перед пересозданием сохраните файлы вне /workspace, если они нужны |
+| Bind failed после F5 | В контейнере проверьте `pgrep -ax socket_epoll`. Остановите предыдущий экземпляр в его терминале или отладчике |
+| Изнутри ответ есть, с хоста нет | Проверьте `docker compose ps` и `docker compose port dev 8080` из корня клона на хосте. Сверьте номер порта с командой клиента |
+| Не работает сборка после переноса | В контейнере запустите `cmake --fresh --preset linux-debug`, затем `cmake --build --preset linux-debug`. Не копируйте каталоги сборки с другой машины |
+
+Для разбора проблем подключения откройте **Dev Containers: Show Container Log**. [Руководство VS Code по Dev Containers](https://code.visualstudio.com/docs/devcontainers/containers).
+
+Рабочая среда проверки — macOS на Apple Silicon с Linux-контейнером. Нативная проверка Windows, Linux и Intel Mac не проводилась.

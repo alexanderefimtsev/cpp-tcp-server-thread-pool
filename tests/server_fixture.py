@@ -12,11 +12,11 @@ from contextlib import contextmanager
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 # CTest передаёт путь к собранному серверу через переменную окружения.
-# При прямом запуске тестов сохраняем прежний путь по умолчанию.
+# При прямом запуске тестов используем Debug-сборку.
 SERVER_PATH = Path(
     os.environ.get(
         "SOCKET_EPOLL_PATH",
-        str(PROJECT_ROOT / "build/linux/socket_epoll")
+        str(PROJECT_ROOT / "build/linux/debug/socket_epoll")
     )
 ).resolve()
 

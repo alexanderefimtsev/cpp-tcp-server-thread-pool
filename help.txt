@@ -1,28 +1,28 @@
 Обнови конфигурацию CMake:
-cmake -S . -B build/linux -DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+cmake --preset linux-debug
 
 При необходимости перезапусти clangd.
 
 build incremental
-cmake -S . -B build/linux -DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
-cmake --build build/linux --target socket_epoll
+cmake --preset linux-debug
+cmake --build --preset linux-debug --target socket_epoll
 
 Как посмотреть фактическую команду линковки
-cat build/linux/CMakeFiles/socket_epoll.dir/link.txt
+ninja -C build/linux/debug -t commands socket_epoll | tail -1
 
 Как принудительно пересобрать весь проект
-cmake --build build/linux --target socket_epoll --clean-first
+cmake --build --preset linux-debug --target socket_epoll --clean-first
 
 
 Как посмотреть все команды компиляции и линковки
-cmake --build build/linux --target socket_epoll --clean-first --verbose
+cmake --build --preset linux-debug --target socket_epoll --clean-first --verbose
 
 
 # проверка именование классов, структур, перечислений, параметров, локальных переменных и приватных полей.
 set -o pipefail
 find Socket/src Reactor/src Utility/src -name '*.cpp' -print0 |
     xargs -0 clang-tidy \
-        -p build/linux \
+        -p build/linux/debug \
         --checks='-*,readability-identifier-naming' \
         --header-filter='.*(Socket|Reactor|Utility)/include/.*' \
         --config='{

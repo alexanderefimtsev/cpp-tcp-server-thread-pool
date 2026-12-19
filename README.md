@@ -1,10 +1,38 @@
-# ServerClient — Multithreaded TCP Server
+# cpp-tcp-server-thread-pool — Multithreaded TCP Server
 
 [English](README.md) | [Русский](README.ru.md)
 
 A C++17 learning project implementing an event-driven TCP server for Linux. It combines non-blocking socket I/O, a fixed-size worker pool, RAII-based resource management, and automated regression tests.
 
 The server accepts two integers and a processing delay in milliseconds, computes their product in a worker thread, returns the result, and closes the connection. When the available workers are occupied, it reports the request's initial waiting-queue position.
+
+## VS Code and Docker
+
+[Windows, Linux and macOS setup guide (Russian)](docs/deployment.md)
+
+Start Docker in Linux container mode. Install the **Dev Containers** extension, open this folder and run **Dev Containers: Reopen in Container**. In **Run and Debug**, select **Run SocketEpoll** and press F5. The default configuration runs one event loop and three worker threads. Connect to `127.0.0.1:18082` on the host or `127.0.0.1:8080` inside the container.
+
+Stop debugging with Shift+F5 before running **Tasks: Run Task → Run All Tests**. This builds the Debug targets and runs all six CTest suites (97 scenarios). Commands in the Linux sections below run inside the container or on a Linux host with the required packages.
+
+### Docker CLI
+
+From the repository root on the host, with the debugger stopped, run
+
+```sh
+docker compose up -d --build dev
+docker compose exec dev cmake --preset linux-debug
+docker compose exec dev cmake --build --preset linux-debug
+docker compose exec dev ctest --preset linux-debug
+docker compose exec dev ./build/linux/debug/socket_epoll
+```
+
+Send a request from another host terminal.
+
+```sh
+docker compose exec dev sh -c 'printf "17 23 0\n" | nc -w 5 127.0.0.1 8080'
+```
+
+Expect `RESULT 391`. Stop the server with Ctrl+C. Close the remote editor window before running `docker compose down`.
 
 ## Educational purpose
 
@@ -47,7 +75,7 @@ flowchart LR
 ## Requirements
 
 - Linux with `epoll`, `eventfd`, `signalfd`, and `accept4`.
-- C++17 compiler and CMake 3.20 or newer. The test suite has been exercised with GCC 13.3.0 on Linux.
+- C++17 compiler and CMake 3.21 or newer. The test suite has been exercised with GCC 13.3.0 on Linux.
 - For tests: Python 3, Bash, GNU coreutils (`stdbuf`, `timeout`), a GNU-compatible linker supporting `--wrap`, and `/proc` access. The logging tests target glibc (including its fortified `snprintf` variant).
 - For sanitizer checks: GCC with the AddressSanitizer, UndefinedBehaviorSanitizer, LeakSanitizer and ThreadSanitizer runtimes, and `pgrep`.
 
@@ -55,7 +83,7 @@ On Debian/Ubuntu, a typical starting point is:
 
 ```bash
 sudo apt update
-sudo apt install -y build-essential cmake python3 bash coreutils procps
+sudo apt install -y build-essential cmake ninja-build python3 bash coreutils procps
 ```
 
 Use a Linux VM or container when developing on macOS or Windows. The native server is Linux-specific.
@@ -65,15 +93,15 @@ Use a Linux VM or container when developing on macOS or Windows. The native serv
 Run commands from the repository root.
 
 ```bash
-cmake -S . -B build/linux -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
-cmake --build build/linux -j
-./build/linux/socket_epoll
+cmake --preset linux-debug
+cmake --build --preset linux-debug
+./build/linux/debug/socket_epoll
 ```
 
 The default worker count is **3**. Pass a single integer argument to select a count between 1 and 100:
 
 ```bash
-./build/linux/socket_epoll 8
+./build/linux/debug/socket_epoll 8
 ```
 
 The server binds to all IPv4 interfaces on TCP port **8080**. Use a trusted local environment; do not expose this learning project to the public Internet.
@@ -178,15 +206,15 @@ CTest is the unified entry point for all six suites (97 individual scenarios).
 ```bash
 set -o pipefail
 {
-    cmake -S . -B build/linux -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON &&
-    cmake --build build/linux -j &&
-    ctest --test-dir build/linux -V --no-tests=error
+    cmake --preset linux-debug &&
+    cmake --build --preset linux-debug &&
+    ctest --preset linux-debug -V --no-tests=error
 } 2>&1 | tee test_results.log
 ```
 
 CTest reports six suites, not 97 individually registered tests. Each suite prints its own scenario results. A successful complete run should end with `100% tests passed, 0 tests failed out of 6`.
 
-Individual groups can be selected using `ctest --test-dir build/linux -R logging_tests -V`; use `-L unit`, `-L integration`, or `-L fault` to select by label. The labels overlap: the event-loop suite is both `unit` and `fault`.
+Individual groups can be selected using `ctest --preset linux-debug -R logging_tests -V`; use `-L unit`, `-L integration`, or `-L fault` to select by label. The labels overlap: the event-loop suite is both `unit` and `fault`.
 
 ### Sanitizers
 
@@ -207,9 +235,9 @@ Each mode runs all 97 scenarios. Fault-injection binaries inherit compiler and l
 ```bash
 set -o pipefail
 {
-    cmake -S . -B build/release -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON &&
-    cmake --build build/release -j &&
-    ctest --test-dir build/release -V --no-tests=error
+    cmake --preset linux-release &&
+    cmake --build --preset linux-release &&
+    ctest --preset linux-release -V --no-tests=error
 } 2>&1 | tee release_test_results.log
 ```
 

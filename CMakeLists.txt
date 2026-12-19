@@ -2,7 +2,11 @@
 cmake_minimum_required(VERSION 3.20)
 
 # Название проекта, версия и используемый язык
-project(ServerClient VERSION 1.0 LANGUAGES CXX)
+project(cpp-tcp-server-thread-pool VERSION 1.0 LANGUAGES CXX)
+
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    message(FATAL_ERROR "Linux is required for epoll. Use the Docker development container.")
+endif()
 
 # Отключение нестандартных расширений компилятора
 # Требования к стандарту языка C++

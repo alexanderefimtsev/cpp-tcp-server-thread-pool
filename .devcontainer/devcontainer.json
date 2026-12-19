@@ -1,9 +1,10 @@
 {
-    "name": "C++ Socket Linux Development",
-    "build": {
-        "dockerfile": "Dockerfile"
-    },
+    "name": "C++ TCP Server Thread Pool",
+    "dockerComposeFile": "../compose.yaml",
+    "service": "dev",
+    "workspaceFolder": "/workspace",
     "remoteUser": "vscode",
+    "shutdownAction": "stopCompose",
     "customizations": {
         "vscode": {
             "extensions": [
@@ -11,18 +12,9 @@
                 "llvm-vs-code-extensions.vscode-clangd"
             ],
             "settings": {
-                "C_Cpp.default.compilerPath": "/usr/bin/g++",
-                "C_Cpp.default.cppStandard": "c++17",
                 "terminal.integrated.defaultProfile.linux": "bash"
             }
         }
     },
-    "runArgs": [
-        "--cap-add=SYS_PTRACE",
-        "--security-opt=seccomp=unconfined"
-    ],
-    "containerEnv": {
-        "TZ": "Europe/Moscow"
-    }
-
+    "postCreateCommand": "cmake --preset linux-debug"
 }

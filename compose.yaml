@@ -1,0 +1,18 @@
+services:
+  dev:
+    image: cpp-tcp-server-thread-pool-dev:1.0
+    build:
+      context: .
+      dockerfile: .devcontainer/Dockerfile
+    user: vscode
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+    ports:
+      - "127.0.0.1:${THREAD_POOL_HOST_PORT:-18082}:8080"
+    cap_add:
+      - SYS_PTRACE
+    init: true
+    stdin_open: true
+    tty: true
+    command: ["sleep", "infinity"]

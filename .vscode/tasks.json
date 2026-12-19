@@ -7,7 +7,8 @@
             "command": "/usr/bin/cmake",
             "args": [
                 "--build",
-                "build/linux"
+                "--preset",
+                "linux-debug"
             ],
             "options": {
                 "cwd": "${workspaceFolder}"
@@ -27,7 +28,8 @@
             "command": "/usr/bin/cmake",
             "args": [
                 "--build",
-                "build/linux",
+                "--preset",
+                "linux-debug",
                 "--target",
                 "socket_epoll"
             ],
@@ -42,11 +44,13 @@
         {
             "label": "Run All Tests",
             "type": "process",
-            "command": "/usr/bin/python3",
+            "command": "/usr/bin/ctest",
             "args": [
-                "${workspaceFolder}/tests/server_tests.py"
+                "--preset",
+                "linux-debug",
+                "--verbose"
             ],
-            "dependsOn": "Build Server (Linux)",
+            "dependsOn": "Build All (Linux)",
             "options": {
                 "cwd": "${workspaceFolder}"
             },
@@ -59,23 +63,52 @@
             },
             "group": "test",
             "problemMatcher": []
-        },        
+        },
         {
             "label": "Configure CMake",
             "type": "process",
             "command": "/usr/bin/cmake",
             "args": [
-                "-S",
-                ".",
-                "-B",
-                "build/linux",
-                "-DCMAKE_BUILD_TYPE=Debug",
-                "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"
+                "--preset",
+                "linux-debug"
             ],
             "options": {
                 "cwd": "${workspaceFolder}"
             },
             "problemMatcher": []
+        },
+        {
+            "label": "Configure Release",
+            "type": "process",
+            "command": "/usr/bin/cmake",
+            "args": [
+                "--preset",
+                "linux-release"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": [
+                "$gcc"
+            ]
+        },
+        {
+            "label": "Build Release",
+            "type": "process",
+            "command": "/usr/bin/cmake",
+            "args": [
+                "--build",
+                "--preset",
+                "linux-release"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": [
+                "$gcc"
+            ],
+            "dependsOn": "Configure Release",
+            "group": "build"
         }
     ]
 }

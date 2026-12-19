@@ -1,14 +1,33 @@
-
+# CMake and local builds
 build/
-__pycache__/
-*.pyc
-.DS_Store
+build-*/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+compile_commands.json
+CMakeUserPresets.json
 
-# Test and diagnostic logs
+# clangd
+.cache/clangd/
+
+# Python and test output
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+/tests/logs/
 *.log
 
-# Temporary source archive
-/test_infrastructure_sources.tar.gz
+# Local environment and OS metadata
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+Desktop.ini
 
-# Previous test output
+/test_infrastructure_sources.tar.gz
 /autotest.txt
