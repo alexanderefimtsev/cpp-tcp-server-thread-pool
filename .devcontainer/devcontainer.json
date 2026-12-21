@@ -16,5 +16,5 @@
             }
         }
     },
-    "postCreateCommand": "cmake --preset linux-debug"
+    "postCreateCommand": "git config --global --add safe.directory /workspace && cmake --preset linux-debug"
 }

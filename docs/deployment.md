@@ -31,7 +31,7 @@ sudo apt update
 sudo apt install git netcat-openbsd
 ~~~
 
-Дальнейшие команды хоста выполняйте в Ubuntu. Клонируйте в домашний каталог Linux, например `~/Projects`. При выполнении `code .` в разделе 3 должно открыться окно **WSL: Ubuntu**. Из него откройте Dev Container. Если команда code не найдена, в палитре VS Code выберите **WSL: Connect to WSL** и откройте каталог клона через File → Open Folder.
+Дальнейшие команды хоста выполняйте в Ubuntu. Рекомендуется клонировать в домашний каталог Linux, например `~/Projects`, для лучшей производительности файловых операций. Допустимо также хранить проект на диске Windows, например `C:\Projects\C++`, который в WSL доступен как `/mnt/c/Projects/C++`. Именно второй вариант проверен на Windows 21.12.2026. При выполнении `code .` в разделе 3 должно открыться окно **WSL: Ubuntu**. Из него откройте Dev Container. Если команда code не найдена, в палитре VS Code выберите **WSL: Connect to WSL** и откройте каталог клона через File → Open Folder.
 
 ### Linux
 
@@ -61,15 +61,23 @@ docker info --format '{{.OSType}}/{{.Architecture}}'
 
 Ожидаются версии клиента и сервера Docker, Compose v2 или новее и Linux на стороне движка. Если Docker показывает только Client, сначала запустите движок или проверьте `docker context ls`.
 
-Скопируйте файл `cpp-tcp-server-thread-pool.bundle` в домашний каталог. В Windows это домашний каталог Ubuntu. Если файл в Windows лежит в Downloads, его можно перенести из Проводника через `\\wsl.localhost\Ubuntu\home` в папку своего пользователя. Для клонирования с Git-сервера подставьте URL репозитория вместо пути к bundle.
+Основной вариант — клонирование из GitHub (при наличии доступа к репозиторию).
 
 ~~~sh
 mkdir -p ~/Projects
 cd ~/Projects
-git clone --branch main ~/cpp-tcp-server-thread-pool.bundle cpp-tcp-server-thread-pool
+git clone --branch main https://github.com/alexanderefimtsev/cpp-tcp-server-thread-pool.git
 cd cpp-tcp-server-thread-pool
 git rev-parse --short HEAD
 docker compose config --services
+~~~
+
+Для размещения на диске Windows вместо первых двух команд выполните в WSL `mkdir -p /mnt/c/Projects/C++` и `cd /mnt/c/Projects/C++`.
+
+Альтернативный вариант без доступа к GitHub — Git Bundle. Скопируйте `cpp-tcp-server-thread-pool.bundle` в домашний каталог Linux и вместо команды клонирования из GitHub выполните:
+
+~~~sh
+git clone --branch main ~/cpp-tcp-server-thread-pool.bundle cpp-tcp-server-thread-pool
 ~~~
 
 Ожидается сервис `dev`. Если проект уже скопирован, перейдите в каталог с `compose.yaml`, `CMakePresets.json`, `.devcontainer` и `.vscode`. При ручном переносе включите скрытые файлы. Оставьте на старом компьютере `build/`, кеши и локальный `.env`. Bundle содержит снимок Git. Для получения новых коммитов нужен новый bundle или настроенный удалённый репозиторий.
@@ -80,7 +88,7 @@ docker compose config --services
 
 1. Из корня клона выполните `code .` или откройте папку проекта через File → Open Folder. На Windows используйте окно WSL.
 2. Нажмите Ctrl+Shift+P на Windows/Linux или Cmd+Shift+P на Mac. Выберите **Dev Containers: Reopen in Container**. Если VS Code спрашивает о доверии, проверьте путь и содержимое клона перед подтверждением.
-3. Дождитесь сборки образа, установки расширений и завершения настройки CMake. Вручную запускать Compose для этого сценария не требуется.
+3. Дождитесь сборки образа, установки расширений и завершения настройки CMake. Команда `postCreateCommand` автоматически добавляет `/workspace` в список доверенных каталогов Git для пользователя контейнера (`safe.directory`), затем выполняет `cmake --preset linux-debug`. Вручную запускать Compose для этого сценария не требуется.
 4. В заголовке окна ищите **Dev Container: C++ TCP Server Thread Pool**. Пункт **Attach to Running Container** открывает прямое подключение и может пропустить проектные настройки.
 5. Откройте **Terminal → New Terminal** в этом окне и выполните внутри контейнера
 
@@ -90,6 +98,7 @@ whoami
 uname -s
 test -w /workspace && echo writable
 cmake --list-presets
+git status
 ~~~
 
 Ожидаются `/workspace`, `vscode`, `Linux`, `writable` и пресеты `linux-debug`, `linux-release`. Если нет прав на запись, проверьте владельца каталога на хосте и `id` внутри контейнера. На Linux проверьте, что клон создан текущим пользователем без sudo.
@@ -131,6 +140,13 @@ printf '17 23 0\n' | nc -w 5 127.0.0.1 18082
 
 ~~~powershell
 $port = 18082
+Test-NetConnection -ComputerName 127.0.0.1 -Port $port
+~~~
+
+Ожидается `TcpTestSucceeded : True`. Эта проверка открывает TCP-соединение без запроса; сообщение сервера о закрытии неполного запроса нормально. Для проверки протокола выполните:
+
+~~~powershell
+$port = 18082
 $client = [System.Net.Sockets.TcpClient]::new()
 try {
     $client.Connect("127.0.0.1", $port)
@@ -166,16 +182,18 @@ ctest --preset linux-release -V
 
 ### Проверка очереди
 
-По умолчанию сервер создаёт три рабочих потока. Для воспроизводимой проверки остановите отладку и запустите в терминале контейнера `./build/linux/debug/socket_epoll 1`. В другом терминале того же контейнера выполните
+По умолчанию сервер создаёт три рабочих потока. Количество потоков задаётся в программе, а не аргументом запуска. Остановите отладку и запустите в терминале контейнера `./build/linux/debug/socket_epoll`. В другом терминале выполните:
 
 ~~~sh
-printf '2 3 2000\n' | nc 127.0.0.1 8080 &
-sleep 0.3
-printf '17 23 0\n' | nc 127.0.0.1 8080
+for i in 1 2 3; do
+    printf '2 3 5000\n' | nc -w 15 127.0.0.1 8080 &
+done
+sleep 0.5
+printf '17 23 0\n' | nc -w 15 127.0.0.1 8080
 wait
 ~~~
 
-Пока единственный поток занят первым запросом, второй клиент получает `QUEUE 1`. Затем клиенты получают `RESULT 6` и `RESULT 391`. Остановите сервер через Ctrl+C.
+Если все три рабочих потока заняты, четвёртый клиент получает `QUEUE 1`, затем `RESULT 391`. Первые три клиента получают `RESULT 6`. Порядок вывода параллельных клиентов может различаться. Если очередь не возникла, повторите проверку: она зависит от времени поступления запросов. Остановите сервер через Ctrl+C.
 
 ## 6. Повторный запуск в обычный рабочий день
 
@@ -188,6 +206,7 @@ wait
 
 | Симптом | Что проверить |
 |---|---|
+| Git: detected dubious ownership | В доверенном контейнере выполните `git config --global --add safe.directory /workspace`, затем `git status`. При создании нового Dev Container это выполняется автоматически. Не используйте `safe.directory=*` |
 | Docker недоступен | На хосте проверьте `docker version`, `docker context ls` и `docker compose version`. В Windows проверьте интеграцию именно с выбранной Ubuntu |
 | Нет команды Reopen in Container | Установите Dev Containers в VS Code на хосте и откройте корень клона, где лежит `.devcontainer/devcontainer.json` |
 | Открыт другой каталог или Workspace does not exist | Откройте корень проекта локально или из WSL и выполните Reopen in Container. В терминале контейнера проверьте `pwd` и `ls .vscode/launch.json` |
@@ -200,4 +219,21 @@ wait
 
 Для разбора проблем подключения откройте **Dev Containers: Show Container Log**. [Руководство VS Code по Dev Containers](https://code.visualstudio.com/docs/devcontainers/containers).
 
-Рабочая среда проверки — macOS на Apple Silicon с Linux-контейнером. Нативная проверка Windows, Linux и Intel Mac не проводилась.
+### Прокси, VPN и загрузка JSON-схем
+
+Если VS Code сообщает `Unable to load schema` и `Failed to establish a socket connection to proxies`, проверьте системный прокси Windows (Параметры → Сеть и Интернет → Прокси), настройки `http.proxy` в VS Code и переменные `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` в соответствующей среде. Адрес `127.0.0.1` внутри контейнера относится к самому контейнеру, а не к Windows. Убедитесь, что используемый прокси запущен и доступен из нужной среды. Если прокси не требуется, отключите ошибочную настройку; если требуется для доступа в интернет, настройте доступный адрес согласно конфигурации вашей сети. Не отключайте проверку TLS. После исправления выполните **Developer: Reload Window**. Ошибка загрузки схемы сама по себе не означает ошибку синтаксиса JSON.
+
+## 8. Результаты проверки
+
+| Среда | Результат |
+|---|---|
+| macOS Apple Silicon + Docker + VS Code | Проверено ранее |
+| Windows + WSL 2 (Ubuntu 24.04) + Docker + VS Code | Проверено 21.12.2026 |
+| Debug, GCC 13.3.0, Windows через Linux-контейнер | Сборка успешна |
+| CTest на Windows через контейнер | 6 из 6 групп, 61,18 с |
+| TCP из Windows PowerShell | Порт 18082 доступен; запрос `12 15 1000` вернул `RESULT 180` |
+| GDB в VS Code на Windows | F5, F10 и точки останова проверены |
+| Завершение сервера через Ctrl+C | SIGINT, код выхода 0, оставшихся процессов нет |
+| Нативный Linux, macOS Intel | Отдельно не проверены |
+
+Нативная сборка сервера под Windows не предусмотрена: используется Linux-контейнер. Обновлённый пример ручной проверки очереди отдельно ещё не проверен.
