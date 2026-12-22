@@ -1,12 +1,12 @@
 # cpp-tcp-server-thread-pool на новом компьютере
 
-Руководство для разработки и локальной проверки в VS Code. Выберите свою ОС в разделе 1, затем выполните общие шаги 2–6. Последний раздел поможет найти причину ошибки.
+Руководство для разработки в VS Code и запуска сервера без IDE. Для разработки выберите свою ОС в разделе 1, затем выполните общие шаги 2–6. Для запуска без VS Code на Windows сразу перейдите в раздел 9 или используйте [краткую инструкцию](windows-quick-start.md). Раздел 7 содержит диагностику.
 
 | Где выполняется команда | Как распознать |
 |---|---|
 | Хост | Terminal на Mac, терминал Linux или Ubuntu в WSL 2 на Windows. Здесь находятся Git и Docker CLI |
 | Контейнер | Терминал VS Code после подключения к Dev Container. Рабочий каталог `/workspace` |
-| PowerShell | На Windows используется для установки WSL и проверки доступа к серверу со стороны Windows |
+| PowerShell | На Windows используется для установки WSL, проверки TCP и самостоятельного запуска проекта через Docker CLI без IDE |
 
 Сервер использует Linux epoll. Docker предоставляет Linux, GCC, CMake, Ninja, GDB, clangd и netcat. Устанавливать эти инструменты сборки на хосте отдельно не требуется. Для первого запуска нужен интернет. На диске оставьте место для Docker, базового образа, пакетов и сборок.
 
@@ -18,8 +18,19 @@
 2. В PowerShell выполните `wsl --list --verbose`. Если уже есть Ubuntu с версией 2, переходите к шагу 4. Для новой установки откройте PowerShell от имени администратора и выполните [установку WSL](https://learn.microsoft.com/windows/wsl/install).
 
 ~~~powershell
-wsl --install -d Ubuntu
+wsl --install -d Ubuntu-24.04
 ~~~
+
+На уже установленном WSL проверьте состояние и обновите его:
+
+~~~powershell
+wsl --status
+wsl --version
+wsl --update
+wsl --set-default-version 2
+~~~
+
+Для сценария без IDE пользовательский дистрибутив Ubuntu не обязателен: см. раздел 9. Если WSL не запускается, см. диагностику гипервизора в разделе 7.
 
 3. Перезагрузите компьютер, если система попросит. Откройте Ubuntu, создайте имя пользователя и пароль Linux. В PowerShell проверьте `wsl --list --verbose`. У Ubuntu в столбце VERSION должно стоять 2.
 4. Установите Docker Desktop для Windows. Выберите движок WSL 2 и Linux containers. В **Settings → Resources → WSL Integration** включите Ubuntu и примените изменения. [Настройка Docker и WSL](https://docs.docker.com/desktop/features/wsl/). В этой схеме отдельный Docker Engine внутри Ubuntu не требуется.
@@ -182,7 +193,7 @@ ctest --preset linux-release -V
 
 ### Проверка очереди
 
-По умолчанию сервер создаёт три рабочих потока. Количество потоков задаётся в программе, а не аргументом запуска. Остановите отладку и запустите в терминале контейнера `./build/linux/debug/socket_epoll`. В другом терминале выполните:
+По умолчанию сервер создаёт три рабочих потока (`DEFAULT_WORKER_COUNT`). При необходимости их количество можно передать единственным аргументом запуска (от 1 до 100). Порт сервера задан константой `SERVER_PORT` в коде. Для этого примера используйте запуск без аргументов. Например, для одного потока можно выполнить `./build/linux/debug/socket_epoll 1` (не для текущего примера очереди). Остановите отладку и запустите в терминале контейнера `./build/linux/debug/socket_epoll`. В другом терминале выполните:
 
 ~~~sh
 for i in 1 2 3; do
@@ -223,6 +234,65 @@ wait
 
 Если VS Code сообщает `Unable to load schema` и `Failed to establish a socket connection to proxies`, проверьте системный прокси Windows (Параметры → Сеть и Интернет → Прокси), настройки `http.proxy` в VS Code и переменные `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` в соответствующей среде. Адрес `127.0.0.1` внутри контейнера относится к самому контейнеру, а не к Windows. Убедитесь, что используемый прокси запущен и доступен из нужной среды. Если прокси не требуется, отключите ошибочную настройку; если требуется для доступа в интернет, настройте доступный адрес согласно конфигурации вашей сети. Не отключайте проверку TLS. После исправления выполните **Developer: Reload Window**. Ошибка загрузки схемы сама по себе не означает ошибку синтаксиса JSON.
 
+### Windows: WSL не запускается / гипервизор отключён
+
+На второй Windows-машине Docker Desktop не запускался, а Ubuntu возвращала HCS_E_HYPERV_NOT_INSTALLED, хотя аппаратная виртуализация и компоненты WSL были включены. В PowerShell от администратора:
+
+~~~powershell
+wsl --status
+wsl --version
+wsl --list --verbose
+dism.exe /Online /Get-FeatureInfo /FeatureName:VirtualMachinePlatform
+dism.exe /Online /Get-FeatureInfo /FeatureName:Microsoft-Windows-Subsystem-Linux
+bcdedit /enum '{current}' | Select-String hypervisorlaunchtype
+Get-CimInstance Win32_ComputerSystem | Select-Object HypervisorPresent
+~~~
+
+Если компоненты выключены, выполните установку WSL согласно [Microsoft Learn](https://learn.microsoft.com/windows/wsl/install) и перезагрузитесь. Если аппаратная виртуализация выключена, включите её в BIOS/UEFI. Если hypervisorlaunchtype = Off, а гипервизор нужен WSL 2, выполните:
+
+~~~powershell
+bcdedit /set '{current}' hypervisorlaunchtype auto
+~~~
+
+Сохраните работу и перезагрузите Windows. Повторите проверку bcdedit и HypervisorPresent (ожидается True). Если Ubuntu уже установлена, дополнительно проверьте wsl -d Ubuntu -- uname -a (укажите фактическое имя дистрибутива). Затем запустите Docker Desktop. Не меняйте параметры загрузки, если гипервизор намеренно отключён по требованиям другой системы. [Диагностика WSL](https://learn.microsoft.com/windows/wsl/troubleshooting).
+
+### Windows: Docker из Ubuntu, VPN и доступ к сети
+
+Если Docker доступен из PowerShell, но не из уже открытой Ubuntu, проверьте WSL Integration и выполните exit, затем снова откройте Ubuntu. При необходимости проверьте id и docker version. Не меняйте права сокета Docker без выяснения причины.
+
+~~~powershell
+docker run --rm hello-world
+~~~
+
+При TLS timeout сначала проверьте доступ в сеть и настройки VPN/прокси. В ходе проверки временное отключение VPN помогло. На Windows окно системного прокси открывается командой Start-Process 'ms-settings:network-proxy'. Не отключайте обязательный корпоративный прокси или TLS-проверку.
+
+### Windows: посторонние контейнеры запускаются вместе с Docker
+
+~~~powershell
+docker ps -a
+~~~
+
+Это не обязательный шаг развёртывания. Для конкретного ненужного контейнера (замените NAME именем контейнера):
+
+~~~powershell
+docker update --restart=no NAME
+docker stop NAME
+~~~
+
+Если намеренно хотите изменить политику **всех** контейнеров (влияет и на другие проекты), отдельно выполните:
+
+~~~powershell
+docker ps -aq | ForEach-Object { docker update --restart=no $_ }
+~~~
+
+Если также нужно остановить **все** запущенные контейнеры (прервёт их работу):
+
+~~~powershell
+docker ps -q | ForEach-Object { docker stop $_ }
+~~~
+
+У сервиса dev нашего проекта нет заданной политики restart. Для его обычной остановки используйте docker compose stop dev.
+
 ## 8. Результаты проверки
 
 | Среда | Результат |
@@ -234,6 +304,188 @@ wait
 | TCP из Windows PowerShell | Порт 18082 доступен; запрос `12 15 1000` вернул `RESULT 180` |
 | GDB в VS Code на Windows | F5, F10 и точки останова проверены |
 | Завершение сервера через Ctrl+C | SIGINT, код выхода 0, оставшихся процессов нет |
+| Windows, вторая машина, PowerShell + Docker, без VS Code | Проверено 22.12.2026 |
+| Windows: Linux Release, Compose из PowerShell | Сборка успешна; контейнер vscode, /workspace |
+| CTest Release без VS Code | 6 из 6 групп, 97 сценариев, 68,29 с |
+| TCP Release без VS Code | 12 15 1000 → RESULT 180, через 127.0.0.1:18082 |
+| Завершение Release без VS Code | Ctrl+C, код 0; процесс отсутствует, контейнер остаётся запущенным |
+| Остановка и повторный запуск контейнера без IDE | Проверено: stop/start, без пересборки образа и компиляции |
+| TCP после повторного запуска | 17 23 0 → RESULT 391 |
+| Повторное завершение сервера и остановка контейнера | Успешно |
 | Нативный Linux, macOS Intel | Отдельно не проверены |
 
 Нативная сборка сервера под Windows не предусмотрена: используется Linux-контейнер. Обновлённый пример ручной проверки очереди отдельно ещё не проверен.
+
+## 9. Развёртывание и запуск на Windows без VS Code
+
+Все команды раздела выполняются в Windows PowerShell, а CMake, GCC, тесты и сервер — внутри Linux-контейнера. Compose запускает служебный процесс sleep infinity, а не сервер. Команда postCreateCommand из Dev Containers в этом сценарии не выполняется. При необходимости для Git внутри доверенного контейнера: docker compose exec dev git config --global --add safe.directory /workspace. Исходники и build находятся в каталоге проекта Windows, подключённом к /workspace. Проброшенный порт по умолчанию 18082, доступен только на localhost.
+
+### 9.1. Подготовка Windows (однократно)
+
+Включить аппаратную виртуализацию в BIOS/UEFI. PowerShell от администратора.
+
+~~~powershell
+# Только если WSL ещё не установлен
+wsl --install --no-distribution
+~~~
+
+Перезагрузить Windows, если потребовалось.
+
+~~~powershell
+wsl --update
+wsl --set-default-version 2
+wsl --status
+wsl --version
+wsl --list --verbose
+~~~
+
+#### Если WSL или Docker не запускается
+
+PowerShell от администратора.
+
+~~~powershell
+dism.exe /Online /Get-FeatureInfo /FeatureName:VirtualMachinePlatform
+dism.exe /Online /Get-FeatureInfo /FeatureName:Microsoft-Windows-Subsystem-Linux
+bcdedit /enum '{current}' | Select-String hypervisorlaunchtype
+Get-CimInstance Win32_ComputerSystem | Select-Object HypervisorPresent
+~~~
+
+Только если гипервизор отключён (Off) и его требуется включить:
+
+~~~powershell
+bcdedit /set '{current}' hypervisorlaunchtype auto
+~~~
+
+Перезагрузить Windows и повторить диагностику.
+
+### 9.2. Docker и Git (однократно)
+
+Установить [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/) (WSL 2, Linux containers) и [Git for Windows](https://git-scm.com/download/win). Открыть новый PowerShell.
+
+~~~powershell
+Start-Process "C:\Program Files\Docker\Docker\Docker Desktop.exe"
+~~~
+
+Дождаться запуска Docker.
+
+~~~powershell
+git --version
+docker version
+docker compose version
+docker info --format 'OS: {{.OSType}}, Architecture: {{.Architecture}}'
+~~~
+
+Ожидается OS: linux. Отдельная Ubuntu, VS Code, Qt Creator и компилятор на Windows не требуются.
+
+### 9.3. Получение проекта (однократно)
+
+~~~powershell
+New-Item -ItemType Directory -Force 'C:\Projects\C++' | Out-Null
+Set-Location 'C:\Projects\C++'
+git clone --branch main https://github.com/alexanderefimtsev/cpp-tcp-server-thread-pool.git
+Set-Location cpp-tcp-server-thread-pool
+~~~
+
+### 9.4. Контейнер и сборка Release
+
+Из корня проекта.
+
+~~~powershell
+docker compose up -d --build dev
+docker compose ps
+docker compose exec dev cmake --preset linux-release
+docker compose exec dev cmake --build --preset linux-release --parallel
+~~~
+
+### 9.5. Полное тестирование (необязательно, сервер остановлен)
+
+~~~powershell
+docker compose exec dev bash -c 'set -o pipefail; mkdir -p tests/logs && ctest --preset linux-release --output-on-failure 2>&1 | tee tests/logs/windows_standalone_release_ctest.log'
+~~~
+
+Ожидается: 6 из 6 групп, 97 сценариев.
+
+### 9.6. Запуск сервера (первое окно PowerShell)
+
+~~~powershell
+docker compose exec dev ./build/linux/release/socket_epoll
+~~~
+
+### 9.7. Проверка TCP (второе окно PowerShell)
+
+~~~powershell
+$port = 18082
+$client = [System.Net.Sockets.TcpClient]::new()
+try {
+    $client.Connect("127.0.0.1", $port)
+    $stream = $client.GetStream()
+    $stream.ReadTimeout = 5000
+    $data = [System.Text.Encoding]::ASCII.GetBytes("12 15 1000`n")
+    $stream.Write($data, 0, $data.Length)
+    $reader = [System.IO.StreamReader]::new($stream)
+    $reader.ReadLine()
+} finally {
+    $client.Dispose()
+}
+~~~
+
+Ожидается: RESULT 180.
+
+### 9.8. Остановка (первое окно)
+
+Нажать Ctrl+C.
+
+~~~powershell
+$LASTEXITCODE
+docker compose exec dev pgrep -a -x socket_epoll
+docker compose stop dev
+docker compose ps -a
+~~~
+
+Код выхода сервера 0; pgrep не выводит процессов (его собственный код 1 — нормально).
+
+### 9.9. Повторный запуск без сборки
+
+Docker Desktop запущен, контейнер и результаты сборки сохранены.
+
+~~~powershell
+Set-Location 'C:\Projects\C++\cpp-tcp-server-thread-pool'
+docker compose start dev
+docker compose exec dev ./build/linux/release/socket_epoll
+~~~
+
+Если контейнер был удалён, вместо start выполнить docker compose up -d dev. При изменении исходников повторить сборку из раздела 9.4.
+
+
+Сценарий с установленными WSL, Docker и Git полностью проверен 22.12.2026: сборка, CTest, TCP, корректное завершение, остановка контейнера, повторный запуск без пересборки и компиляции, повторная проверка TCP (RESULT 391) и окончательная остановка. Установка WSL без пользовательского дистрибутива на чистой машине отдельно ещё не проверена. Для запуска на Linux и macOS без IDE нужны аналогичные команды Compose, но этот сценарий проверим отдельно.
+
+## 10. Расширения VS Code на хосте (необязательно для запуска без IDE)
+
+Для описанного варианта разработки через Ubuntu на Windows установите расширения WSL и Dev Containers. В контейнере проект автоматически устанавливает Microsoft C/C++ и clangd. Ниже полный список 21 локального расширения из рабочего окружения Mac, который был воспроизведён на Windows. Остальные расширения необязательны для этого проекта (в том числе Dart, Flutter и WitcherScript). Выполните в PowerShell на Windows после установки VS Code; не в контейнере. Если code не найден, откройте новый PowerShell после установки VS Code с добавлением в PATH.
+
+~~~powershell
+code --install-extension ms-vscode.cpptools
+code --install-extension ms-vscode.cpptools-extension-pack
+code --install-extension ms-vscode.cpptools-themes
+code --install-extension ms-vscode.cpp-devtools
+code --install-extension llvm-vs-code-extensions.vscode-clangd
+code --install-extension ms-vscode.cmake-tools
+code --install-extension vadimcn.vscode-lldb
+code --install-extension herrfroehlich.codegen-cpp
+code --install-extension formulahendry.code-runner
+code --install-extension ms-azuretools.vscode-containers
+code --install-extension ms-vscode-remote.remote-containers
+code --install-extension ms-vscode-remote.remote-wsl
+code --install-extension ms-vscode.hexeditor
+code --install-extension pdconsec.vscode-print
+code --install-extension yzane.markdown-pdf
+code --install-extension feiskyer.chatgpt-copilot
+code --install-extension openai.chatgpt
+code --install-extension openai.codex-audio
+code --install-extension dart-code.dart-code
+code --install-extension dart-code.flutter
+code --install-extension nicollasricas.vscode-witcherscript
+code --list-extensions
+~~~
+
+Для C++-подсказок в контейнере используется clangd; не включайте одновременно конкурирующие механизмы IntelliSense. Qt Creator для этого проекта не требуется.
